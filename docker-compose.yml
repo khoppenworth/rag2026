@@ -1,0 +1,113 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: msh_qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+    volumes:
+      - ./qdrant_data:/qdrant/storage
+
+  llm:
+    image: python:3.11-slim
+    container_name: msh_llm
+    restart: unless-stopped
+    working_dir: /srv
+    volumes:
+      - ./models:/models
+    ports:
+      - "8001:8000"
+    environment:
+      MODEL: "/models/model.gguf"
+      N_CTX: "8192"
+      N_THREADS: "8"
+    command: >
+      bash -lc "
+      pip install --no-cache-dir 'llama-cpp-python[server]'==0.2.90 &&
+      python -m llama_cpp.server
+      "
+
+  rag_api:
+    build: ./api
+    container_name: msh_rag_api
+    restart: unless-stopped
+    depends_on:
+      - qdrant
+      - llm
+    ports:
+      - "8010:8010"
+    environment:
+      QDRANT_URL: "http://qdrant:6333"
+      COLLECTION_NAME: "msh_docs"
+
+      # CPU embeddings model
+      EMBED_MODEL: "BAAI/bge-small-en-v1.5"
+
+      # Chunking
+      CHUNK_TOKENS: "850"
+      CHUNK_OVERLAP: "120"
+
+      # Retrieval
+      TOP_K: "10"
+      MIN_SCORE: "0.15"
+
+      # LLM (OpenAI-compatible)
+      LLM_BASE_URL: "http://llm:8000"
+      LLM_MODEL_ID: "local-llama"
+
+      # API key used by Open WebUI
+      API_KEY: "${RAG_API_KEY}"
+
+      # Department models exposed to staff in the UI
+      DEPT_MODELS: "msh-all=All;msh-hr=HR;msh-finance=Finance;msh-supplychain=SupplyChain;msh-country=CountryPrograms"
+
+      # Admin portal credentials (Document Manager)
+      ADMIN_USERNAME: "${ADMIN_USERNAME}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD}"
+
+    volumes:
+      - ./cache:/data/cache
+      - ./logs:/data/logs
+      - ./docs_incoming:/data/docs_incoming
+      - ./docs_processed:/data/docs_processed
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: msh_openwebui
+    restart: unless-stopped
+    depends_on:
+      - rag_api
+    ports:
+      - "3000:8080"
+    volumes:
+      - open-webui:/app/backend/data
+
+    environment:
+      WEBUI_URL: "${WEBUI_URL}"
+      WEBUI_SECRET_KEY: "${WEBUI_SECRET_KEY}"
+
+      # Bootstrap local admin account (first-run only)
+      WEBUI_ADMIN_EMAIL: "${WEBUI_ADMIN_EMAIL}"
+      WEBUI_ADMIN_PASSWORD: "${WEBUI_ADMIN_PASSWORD}"
+      WEBUI_ADMIN_NAME: "${WEBUI_ADMIN_NAME}"
+
+      # Always read OAuth settings from env (recommended for IaC)
+      ENABLE_OAUTH_PERSISTENT_CONFIG: "false"
+
+      # Allow Entra SSO for all staff
+      ENABLE_OAUTH_SIGNUP: "true"
+      ENABLE_SIGNUP: "false"
+
+      OPENID_PROVIDER_URL: "${OPENID_PROVIDER_URL}"
+      OAUTH_CLIENT_ID: "${OAUTH_CLIENT_ID}"
+      OAUTH_CLIENT_SECRET: "${OAUTH_CLIENT_SECRET}"
+      OPENID_REDIRECT_URI: "${OPENID_REDIRECT_URI}"
+      OAUTH_PROVIDER_NAME: "MSH SSO"
+      OAUTH_SCOPES: "openid email profile"
+
+      # Use the internal OpenAI-compatible RAG endpoint
+      OPENAI_API_BASE_URL: "http://rag_api:8010/v1"
+      OPENAI_API_KEY: "${RAG_API_KEY}"
+
+volumes:
+  open-webui:

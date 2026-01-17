@@ -1,0 +1,173 @@
+import os
+import json
+import time
+import uuid
+import hashlib
+from pathlib import Path
+from typing import Any
+
+from qdrant_client.http.models import PointStruct
+
+from .config import settings
+from .qdrant_db import client, ensure_collection
+from .embeddings import embed_texts
+from .chunking import chunk_words
+from .pdf_extract import extract_pages
+
+STATE_PATH = "/data/cache/ingest_state.json"
+
+
+def _load_state() -> dict[str, Any]:
+    if not os.path.exists(STATE_PATH):
+        return {"files": {}}
+    try:
+        with open(STATE_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"files": {}}
+
+
+def _save_state(state: dict[str, Any]):
+    Path(os.path.dirname(STATE_PATH)).mkdir(parents=True, exist_ok=True)
+    tmp = STATE_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+    os.replace(tmp, STATE_PATH)
+
+
+def _sha256(path: str, block: int = 1024 * 1024) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(block)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+
+def _dept_from_folder(incoming_root: str, file_path: str) -> str:
+    rel = os.path.relpath(file_path, incoming_root)
+    parts = rel.split(os.sep)
+    return parts[0] if len(parts) >= 2 else "Unknown"
+
+
+def _stable_id(file_sha: str, page: int, chunk_idx: int) -> str:
+    base = f"{file_sha}:p{page}:c{chunk_idx}"
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, base))
+
+
+def ingest_pdfs(
+    incoming_root: str = "/data/docs_incoming",
+    processed_root: str = "/data/docs_processed",
+    incremental: bool = True,
+    move_processed: bool = True,
+    only_paths: list[str] | None = None,
+) -> dict[str, Any]:
+    """Ingest PDFs to Qdrant with page-aware citations.
+
+    - incremental=True skips unchanged files (mtime/size then sha256)
+    - only_paths lets the admin UI ingest just uploaded files
+    """
+    ensure_collection()
+    q = client()
+
+    state = _load_state()
+    files_state = state.setdefault("files", {})
+
+    if only_paths:
+        pdfs = [p for p in only_paths if p.lower().endswith(".pdf")]
+    else:
+        pdfs = [str(p) for p in Path(incoming_root).rglob("*.pdf")]
+
+    processed = 0
+    skipped = 0
+    chunks_total = 0
+    errors = 0
+
+    for pdf_path in pdfs:
+        try:
+            if not os.path.exists(pdf_path):
+                continue
+
+            st = os.stat(pdf_path)
+            mtime = int(st.st_mtime)
+            size = int(st.st_size)
+
+            prev = files_state.get(pdf_path)
+            if incremental and prev and prev.get("mtime") == mtime and prev.get("size") == size:
+                skipped += 1
+                continue
+
+            sha = _sha256(pdf_path)
+            if incremental and prev and prev.get("sha256") == sha:
+                files_state[pdf_path] = {"sha256": sha, "mtime": mtime, "size": size}
+                skipped += 1
+                continue
+
+            department = _dept_from_folder(incoming_root, pdf_path)
+            file_name = os.path.basename(pdf_path)
+
+            page_texts = extract_pages(pdf_path)
+
+            points: list[PointStruct] = []
+
+            for page, text in page_texts:
+                if not (text or "").strip():
+                    continue
+
+                chunks = chunk_words(text, settings.chunk_tokens, settings.chunk_overlap)
+                if not chunks:
+                    continue
+
+                vectors = embed_texts([c.text for c in chunks])
+
+                for cobj, vec in zip(chunks, vectors):
+                    pid = _stable_id(sha, page, cobj.chunk_idx)
+                    payload = {
+                        "chunk_text": cobj.text,
+                        "source_file": pdf_path,
+                        "file_name": file_name,
+                        "department": department,
+                        "doc_type": "PDF",
+                        "country": None,
+                        "confidentiality": "internal",
+                        "year": None,
+                        "sha256": sha,
+                        "page": page,
+                        "chunk_idx": int(cobj.chunk_idx),
+                        "mtime": mtime,
+                        "size": size,
+                    }
+                    points.append(PointStruct(id=pid, vector=vec, payload=payload))
+
+            if not points:
+                files_state[pdf_path] = {"sha256": sha, "mtime": mtime, "size": size}
+                skipped += 1
+                continue
+
+            q.upsert(collection_name=settings.collection_name, points=points)
+
+            files_state[pdf_path] = {"sha256": sha, "mtime": mtime, "size": size}
+            processed += 1
+            chunks_total += len(points)
+
+            if move_processed and not only_paths:
+                rel = os.path.relpath(pdf_path, incoming_root)
+                dest = os.path.join(processed_root, rel)
+                Path(os.path.dirname(dest)).mkdir(parents=True, exist_ok=True)
+                os.replace(pdf_path, dest)
+
+        except Exception:
+            errors += 1
+
+    _save_state(state)
+
+    return {
+        "pdf_found": len(pdfs),
+        "processed": processed,
+        "skipped": skipped,
+        "chunks_added": chunks_total,
+        "errors": errors,
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
