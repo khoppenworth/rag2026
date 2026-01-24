@@ -1,6 +1,6 @@
-# MSH RAG Stack (Qdrant + Open WebUI + Entra SSO + Admin Document Manager)
+# MSH.org RAG Stack (Qdrant + Open WebUI + Entra SSO + Admin Document Manager)
 
-This repo deploys a **secure internal RAG system** for **Management Sciences for Health (MSH)** that runs on a **single Ubuntu VM** and supports:
+This repo deploys a **secure internal RAG system** for **Management Sciences for Health (MSH.org)** that runs on a **single Ubuntu VM** (or localhost) and supports:
 
 - **Qdrant** vector database with fast metadata filters (department, doc type, confidentiality, etc.)
 - **CPU embeddings** using `BAAI/bge-small-en-v1.5` (fast + high quality)
@@ -29,13 +29,20 @@ Admin uploads new documents via:
 
 # Quick Start
 
-## 1) Provision the VM
+## 1) Provision the VM (or workstation)
 
 Recommended minimum:
 - **32 GB RAM**
 - **4 GB VRAM** (optional; this stack runs fine CPU-only but LLM will be faster with GPU)
 - **500 GB SSD** (recommended for PDFs + extracted text + indexes)
 - Ubuntu 22.04 or 24.04
+- Docker Engine 24+ (or Docker Desktop if running locally)
+
+If you're deploying to localhost instead of a VM, ensure the following ports are free:
+- **3000** (Open WebUI)
+- **8010** (RAG API)
+- **6333** (Qdrant)
+- **8001** (llama.cpp server)
 
 ---
 
@@ -82,6 +89,21 @@ You **must** set:
 - `RAG_API_KEY`
 - `ADMIN_USERNAME` / `ADMIN_PASSWORD`
 - Entra ID settings (below)
+
+> Note: `.env` is **not** committed to source control. Use the provided `.env.example` as a starting point.
+
+### Localhost quick-start (no SSO)
+
+If you're running locally without Azure Entra SSO, set these values in `.env`:
+
+```bash
+WEBUI_URL="http://localhost:3000"
+OPENID_REDIRECT_URI="http://localhost:3000/oauth/oidc/callback"
+ENABLE_OAUTH_SIGNUP="false"
+ENABLE_SIGNUP="true"
+```
+
+Then leave the `OPENID_PROVIDER_URL`, `OAUTH_CLIENT_ID`, and `OAUTH_CLIENT_SECRET` values blank (or comment them out). You can still log in with the local admin bootstrap credentials.
 
 ---
 
@@ -154,8 +176,8 @@ docker compose up -d --build
 ```
 
 Open:
-- Open WebUI (staff): `http://<vm>:3000`
-- Admin Document Manager: `http://<vm>:8010/admin`
+- Open WebUI (staff): `http://<vm>:3000` or `http://localhost:3000`
+- Admin Document Manager: `http://<vm>:8010/admin` or `http://localhost:8010/admin`
 
 ---
 

@@ -207,54 +207,134 @@ def admin_home(request: Request, creds: HTTPBasicCredentials = security):
     html = f"""
     <html>
     <head>
-      <title>MSH RAG - Document Manager</title>
+      <title>MSH.org RAG - Document Manager</title>
       <style>
-        body {{ font-family: Arial, sans-serif; margin: 24px; }}
-        .card {{ border: 1px solid #ddd; padding: 16px; border-radius: 10px; max-width: 860px; }}
-        .row {{ margin: 12px 0; }}
-        .small {{ color: #666; font-size: 13px; }}
-        input, select {{ padding: 8px; width: 420px; }}
-        button {{ padding: 10px 14px; cursor: pointer; }}
+        :root {{
+          color-scheme: light;
+          --brand: #0b5fa5;
+          --brand-dark: #083d6b;
+          --text: #1f2937;
+          --muted: #6b7280;
+          --border: #e5e7eb;
+          --surface: #ffffff;
+          --page: #f6f8fb;
+        }}
+        * {{ box-sizing: border-box; }}
+        body {{
+          margin: 0;
+          font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+          background: var(--page);
+          color: var(--text);
+        }}
+        header {{
+          background: linear-gradient(120deg, var(--brand-dark), var(--brand));
+          color: #fff;
+          padding: 28px 32px;
+        }}
+        header h1 {{
+          margin: 0;
+          font-size: 24px;
+          letter-spacing: 0.2px;
+        }}
+        header p {{
+          margin: 6px 0 0;
+          color: rgba(255, 255, 255, 0.85);
+          font-size: 14px;
+        }}
+        main {{
+          padding: 28px 32px 48px;
+        }}
+        .card {{
+          background: var(--surface);
+          border: 1px solid var(--border);
+          padding: 24px;
+          border-radius: 14px;
+          max-width: 920px;
+          box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
+        }}
+        .row {{ margin: 16px 0; }}
+        .small {{ color: var(--muted); font-size: 13px; line-height: 1.5; }}
+        label {{ font-weight: 600; }}
+        input, select {{
+          padding: 10px 12px;
+          width: min(100%, 440px);
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          font-size: 14px;
+        }}
+        button {{
+          padding: 10px 16px;
+          border: none;
+          border-radius: 999px;
+          background: var(--brand);
+          color: #fff;
+          font-weight: 600;
+          cursor: pointer;
+          transition: background 0.2s ease;
+        }}
+        button:hover {{ background: var(--brand-dark); }}
+        a {{ color: var(--brand); font-weight: 600; text-decoration: none; }}
+        a:hover {{ text-decoration: underline; }}
+        .divider {{
+          border: none;
+          border-top: 1px solid var(--border);
+          margin: 24px 0;
+        }}
+        .badge {{
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 12px;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          color: var(--muted);
+        }}
       </style>
     </head>
     <body>
-      <h2>MSH RAG - Admin Document Manager</h2>
-      <div class="card">
-        <p class="small">
-          Upload PDFs (or a ZIP of PDFs) to add them to the permanent RAG knowledge base.
-          Files are stored under <code>/data/docs_incoming/&lt;Department&gt;</code> and then ingested into Qdrant.
-        </p>
+      <header>
+        <h1>MSH.org RAG Document Manager</h1>
+        <p>Secure document ingestion for Management Sciences for Health knowledge services.</p>
+      </header>
+      <main>
+        <div class="card">
+          <span class="badge">Admin Portal</span>
+          <p class="small">
+            Upload PDFs (or a ZIP of PDFs) to add them to the permanent RAG knowledge base.
+            Files are stored under <code>/data/docs_incoming/&lt;Department&gt;</code> and then ingested into Qdrant.
+          </p>
 
-        <form action="/admin/upload" method="post" enctype="multipart/form-data">
-          <div class="row">
-            <label><b>Department</b></label><br/>
-            <select name="department">{dept_options}</select>
-          </div>
+          <form action="/admin/upload" method="post" enctype="multipart/form-data">
+            <div class="row">
+              <label>Department</label><br/>
+              <select name="department">{dept_options}</select>
+            </div>
 
-          <div class="row">
-            <label><b>Confidentiality</b></label><br/>
-            <select name="confidentiality">
-              <option value="internal">internal</option>
-              <option value="restricted">restricted</option>
-              <option value="public">public</option>
-            </select>
-          </div>
+            <div class="row">
+              <label>Confidentiality</label><br/>
+              <select name="confidentiality">
+                <option value="internal">internal</option>
+                <option value="restricted">restricted</option>
+                <option value="public">public</option>
+              </select>
+            </div>
 
-          <div class="row">
-            <label><b>Upload PDFs or ZIP</b></label><br/>
-            <input type="file" name="files" multiple />
-          </div>
+            <div class="row">
+              <label>Upload PDFs or ZIP</label><br/>
+              <input type="file" name="files" multiple />
+            </div>
 
-          <div class="row">
-            <button type="submit">Upload & Ingest</button>
-          </div>
-        </form>
+            <div class="row">
+              <button type="submit">Upload &amp; Ingest</button>
+            </div>
+          </form>
 
-        <hr/>
-        <p><b>Ingestion Status</b></p>
-        <p class="small">View last ingestion summary:</p>
-        <a href="/admin/status">Open status</a>
-      </div>
+          <hr class="divider"/>
+          <p><b>Ingestion Status</b></p>
+          <p class="small">View the latest ingestion summary for audit and verification.</p>
+          <a href="/admin/status">View status report</a>
+        </div>
+      </main>
     </body>
     </html>
     """
@@ -272,12 +352,43 @@ def admin_status(creds: HTTPBasicCredentials = security):
         content = "{\"message\": \"No admin ingests have been run yet.\"}"
 
     html = f"""
-    <html><head><title>MSH RAG - Status</title></head>
-    <body style="font-family: Arial, sans-serif; margin: 24px;">
-      <h3>Admin Ingestion Status</h3>
-      <pre style="background:#f6f6f6; padding: 14px; border-radius: 10px;">{content}</pre>
-      <p><a href="/admin">Back</a></p>
-    </body></html>
+    <html>
+    <head>
+      <title>MSH.org RAG - Status</title>
+      <style>
+        body {{
+          margin: 0;
+          font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+          background: #f6f8fb;
+          color: #1f2937;
+        }}
+        header {{
+          background: linear-gradient(120deg, #083d6b, #0b5fa5);
+          color: #fff;
+          padding: 20px 28px;
+        }}
+        main {{ padding: 24px 28px 40px; }}
+        pre {{
+          background: #ffffff;
+          border: 1px solid #e5e7eb;
+          padding: 16px;
+          border-radius: 12px;
+          white-space: pre-wrap;
+        }}
+        a {{ color: #0b5fa5; font-weight: 600; text-decoration: none; }}
+        a:hover {{ text-decoration: underline; }}
+      </style>
+    </head>
+    <body>
+      <header>
+        <h2>MSH.org RAG Ingestion Status</h2>
+      </header>
+      <main>
+        <pre>{content}</pre>
+        <p><a href="/admin">Back to document manager</a></p>
+      </main>
+    </body>
+    </html>
     """
     return HTMLResponse(html)
 
