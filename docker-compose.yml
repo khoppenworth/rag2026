@@ -23,6 +23,9 @@ services:
       N_THREADS: "8"
     command: >
       bash -lc "
+      apt-get update &&
+      apt-get install -y --no-install-recommends build-essential cmake git &&
+      rm -rf /var/lib/apt/lists/* &&
       pip install --no-cache-dir 'llama-cpp-python[server]'==0.2.90 &&
       python -m llama_cpp.server
       "
