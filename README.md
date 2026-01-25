@@ -329,6 +329,40 @@ Backup these folders:
 
 ---
 
+# Upgrade guide (GitHub releases)
+
+Use this checklist whenever a new GitHub release is published.
+
+1. **Read the release notes** and confirm whether new environment variables or migrations are required.
+2. **Back up data** before updating:
+   - `qdrant_data/`
+   - `docs_incoming/` / `docs_processed/`
+   - `open-webui` volume
+3. **Fetch and checkout the release tag**:
+
+```bash
+git fetch --tags
+git checkout <release-tag>
+```
+
+4. **Update `.env` if required** by the release notes.
+5. **Pull and rebuild containers** (GPU users: include `-f docker-compose.gpu.yml`):
+
+```bash
+docker compose pull
+docker compose up -d --build
+```
+
+6. **Verify the deployment**:
+   - `http://<vm>:3000` (Open WebUI)
+   - `http://<vm>:8010/admin` (Admin portal)
+   - `curl http://localhost:8010/health`
+
+The Admin Document Manager also includes a quick-reference upgrade checklist at
+`http://<vm>:8010/admin/upgrade`.
+
+---
+
 # Future: Add SQL sources
 
 Best approach:

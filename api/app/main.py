@@ -333,6 +333,89 @@ def admin_home(request: Request, creds: HTTPBasicCredentials = Depends(security)
           <p><b>Ingestion Status</b></p>
           <p class="small">View the latest ingestion summary for audit and verification.</p>
           <a href="/admin/status">View status report</a>
+
+          <hr class="divider"/>
+          <p><b>Upgrade the stack</b></p>
+          <p class="small">
+            Follow the GitHub release upgrade checklist and restart the containers safely.
+          </p>
+          <a href="/admin/upgrade">Open upgrade guide</a>
+        </div>
+      </main>
+    </body>
+    </html>
+    """
+    return HTMLResponse(html)
+
+
+@app.get("/admin/upgrade", response_class=HTMLResponse)
+def admin_upgrade(creds: HTTPBasicCredentials = Depends(security)):
+    require_admin(creds)
+
+    html = """
+    <html>
+    <head>
+      <title>MSH.org RAG - Upgrade Guide</title>
+      <style>
+        body {
+          margin: 0;
+          font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+          background: #f6f8fb;
+          color: #1f2937;
+        }
+        header {
+          background: linear-gradient(120deg, #083d6b, #0b5fa5);
+          color: #fff;
+          padding: 20px 28px;
+        }
+        main { padding: 24px 28px 40px; }
+        .card {
+          background: #ffffff;
+          border: 1px solid #e5e7eb;
+          padding: 20px;
+          border-radius: 12px;
+          max-width: 900px;
+        }
+        code, pre {
+          background: #f8fafc;
+          border: 1px solid #e5e7eb;
+          padding: 12px;
+          border-radius: 8px;
+          display: block;
+          white-space: pre-wrap;
+        }
+        a { color: #0b5fa5; font-weight: 600; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        ol { padding-left: 18px; }
+        li { margin-bottom: 10px; }
+      </style>
+    </head>
+    <body>
+      <header>
+        <h2>MSH.org RAG Upgrade Guide</h2>
+      </header>
+      <main>
+        <div class="card">
+          <p>
+            Use this checklist when applying a new GitHub release. Run commands on the
+            host VM in the repo directory.
+          </p>
+          <ol>
+            <li>Review the release notes and confirm the target tag.</li>
+            <li>Back up <code>qdrant_data/</code>, <code>docs_incoming/</code>, and the
+              <code>open-webui</code> volume.</li>
+            <li>Fetch the release and checkout the tag:
+              <pre>git fetch --tags
+git checkout &lt;release-tag&gt;</pre>
+            </li>
+            <li>Update <code>.env</code> if new settings are required by the release.</li>
+            <li>Pull and rebuild containers:
+              <pre>docker compose pull
+docker compose up -d --build</pre>
+            </li>
+            <li>Verify health checks and the admin portal.</li>
+          </ol>
+          <p><a href="/admin">Back to document manager</a></p>
         </div>
       </main>
     </body>
