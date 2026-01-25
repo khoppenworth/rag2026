@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
     working_dir: /srv
     volumes:
-      - ./models:/models
+      - "${LLM_MODEL_DIR:-./models}:/models"
     ports:
       - "8001:8000"
     environment:
