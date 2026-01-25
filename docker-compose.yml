@@ -27,7 +27,7 @@ services:
       FORCE_CMAKE: "${LLAMA_FORCE_CMAKE:-0}"
       CMAKE_ARGS: "${LLAMA_CMAKE_ARGS:-}"
     command: >
-      bash -lc "
+      sh -lc "
       apt-get update &&
       apt-get install -y --no-install-recommends build-essential cmake git python3 python3-pip &&
       rm -rf /var/lib/apt/lists/* &&
