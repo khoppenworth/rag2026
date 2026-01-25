@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import time
 import zipfile
 from pathlib import Path
 from typing import Optional
@@ -16,7 +18,7 @@ from .qdrant_db import ensure_collection, client, build_filter
 from .embeddings import embed_texts
 from .citations import make_sources, format_sources_md
 from .llm_client import llm_chat
-from .ingest import ingest_pdfs
+from .ingest import ingest_pdfs, list_ingested_files
 
 app = FastAPI(title="MSH RAG API", version="3.0")
 security = HTTPBasic()
@@ -96,6 +98,90 @@ def rag_search(req: SearchRequest, x_api_key: str | None = Header(default=None))
     return {"query": req.query, "hits": hits}
 
 
+def _build_context_from_hits(hits: list[dict], max_sources: int = 10) -> tuple[str, list]:
+    sources = make_sources(hits)
+    context_blocks = []
+    for s in sources[:max_sources]:
+        context_blocks.append(f"[{s.sid}] (page {s.page}) {s.snippet}")
+    context = "\n\n".join(context_blocks)
+    return context, sources
+
+
+def _rag_answer(
+    query: str,
+    hits: list[dict],
+    temperature: float,
+    max_tokens: int,
+    system_prompt: str | None = None,
+) -> tuple[str, list]:
+    context, sources = _build_context_from_hits(hits)
+    prompt = system_prompt or (
+        "You are an internal assistant for Management Sciences for Health (MSH).\n"
+        "Use ONLY the provided SOURCES to answer.\n"
+        "Cite sources inline like [S1], [S2].\n"
+        "If the sources do not contain the answer, say so clearly.\n"
+        "Be concise and practical.\n"
+    )
+    llm_messages = [
+        {"role": "system", "content": prompt},
+        {"role": "system", "content": f"SOURCES:\n{context}"},
+        {"role": "user", "content": query},
+    ]
+    answer = llm_chat(
+        llm_messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    return answer, sources
+
+
+class RAGQueryRequest(BaseModel):
+    query: str
+    department: Optional[str] = None
+    doc_type: Optional[str] = None
+    country: Optional[str] = None
+    confidentiality: Optional[str] = None
+    year_min: Optional[int] = None
+    year_max: Optional[int] = None
+    source_file: Optional[str] = None
+    top_k: Optional[int] = None
+    temperature: Optional[float] = 0.2
+    max_tokens: Optional[int] = 700
+    include_sources: Optional[bool] = True
+    include_hits: Optional[bool] = True
+    include_context: Optional[bool] = False
+    system_prompt: Optional[str] = None
+
+
+@app.post("/rag/query")
+def rag_query(req: RAGQueryRequest, x_api_key: str | None = Header(default=None)):
+    require_api_key(x_api_key)
+
+    search_req = SearchRequest(**req.model_dump(exclude={"temperature", "max_tokens", "include_sources", "include_hits", "include_context", "system_prompt"}))
+    search_result = rag_search(search_req, x_api_key=x_api_key)
+    hits = search_result["hits"]
+
+    answer, sources = _rag_answer(
+        query=req.query,
+        hits=hits,
+        temperature=float(req.temperature or 0.2),
+        max_tokens=int(req.max_tokens or 700),
+        system_prompt=req.system_prompt,
+    )
+
+    response = {
+        "query": req.query,
+        "answer": answer,
+    }
+    if req.include_sources:
+        response["sources"] = sources
+    if req.include_hits:
+        response["hits"] = hits
+    if req.include_context:
+        response["context"] = _build_context_from_hits(hits)[0]
+    return response
+
+
 # ---------------------------
 # OpenAI-Compatible API for Open WebUI
 # ---------------------------
@@ -137,14 +223,7 @@ def v1_chat_completions(req: OAChatReq, x_api_key: str | None = Header(default=N
     search_result = rag_search(search_req, x_api_key=x_api_key)
     hits = search_result["hits"]
 
-    sources = make_sources(hits)
-
-    # Build LLM context with labeled sources
-    context_blocks = []
-    for s in sources[:10]:
-        context_blocks.append(f"[{s.sid}] (page {s.page}) {s.snippet}")
-    context = "\n\n".join(context_blocks)
-
+    context, sources = _build_context_from_hits(hits)
     system_prompt = (
         "You are an internal assistant for Management Sciences for Health (MSH).\n"
         "Use ONLY the provided SOURCES to answer.\n"
@@ -178,6 +257,55 @@ def v1_chat_completions(req: OAChatReq, x_api_key: str | None = Header(default=N
             "finish_reason": "stop"
         }],
     }
+
+
+class DocumentsRequest(BaseModel):
+    limit: Optional[int] = 250
+
+
+@app.post("/rag/documents")
+def rag_documents(req: DocumentsRequest, x_api_key: str | None = Header(default=None)):
+    require_api_key(x_api_key)
+    limit = None if req.limit is None else max(1, min(req.limit, 2000))
+    docs = list_ingested_files(limit=limit)
+
+    counts: dict[str, int] = {}
+    for doc in docs:
+        dept = doc.get("department") or "Unknown"
+        counts[dept] = counts.get(dept, 0) + 1
+
+    return {
+        "total": len(docs),
+        "by_department": counts,
+        "documents": docs,
+    }
+
+
+class FeedbackRequest(BaseModel):
+    query: str
+    answer: str
+    rating: str
+    sources: Optional[list[dict]] = None
+    metadata: Optional[dict] = None
+
+
+@app.post("/rag/feedback")
+def rag_feedback(req: FeedbackRequest, x_api_key: str | None = Header(default=None)):
+    require_api_key(x_api_key)
+    entry = {
+        "query": req.query,
+        "answer": req.answer,
+        "rating": req.rating,
+        "sources": req.sources or [],
+        "metadata": req.metadata or {},
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    log_path = Path("/data/logs/rag_feedback.jsonl")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+
+    return {"status": "recorded"}
 
 
 # ---------------------------
