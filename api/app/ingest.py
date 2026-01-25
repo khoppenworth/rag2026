@@ -171,3 +171,35 @@ def ingest_pdfs(
         "errors": errors,
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+
+def list_ingested_files(
+    incoming_root: str = "/data/docs_incoming",
+    processed_root: str = "/data/docs_processed",
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    state = _load_state()
+    files_state: dict[str, dict[str, Any]] = state.get("files", {})
+
+    results: list[dict[str, Any]] = []
+    for path, meta in files_state.items():
+        if not path.lower().endswith(".pdf"):
+            continue
+        department = _dept_from_folder(incoming_root, path)
+        location = "incoming" if path.startswith(incoming_root) else "processed"
+        if path.startswith(processed_root):
+            location = "processed"
+        results.append({
+            "path": path,
+            "file_name": os.path.basename(path),
+            "department": department,
+            "sha256": meta.get("sha256"),
+            "mtime": meta.get("mtime"),
+            "size": meta.get("size"),
+            "location": location,
+        })
+
+    results.sort(key=lambda r: (r.get("file_name") or "", r.get("path") or ""))
+    if limit is not None:
+        results = results[: max(0, limit)]
+    return results

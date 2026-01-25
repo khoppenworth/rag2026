@@ -22,6 +22,26 @@ RAG API:
 3. calls local LLM (OpenAI-compatible llama-cpp-python server)
 4. returns answer + citations
 
+## Verba-inspired RAG API endpoints
+
+The API now mirrors common Verba-style flows so you can build lightweight clients
+without needing OpenAI chat formats:
+
+- `POST /rag/query`: One-shot retrieve + answer (optionally return hits/context).
+- `POST /rag/documents`: List ingested documents with departments and hashes.
+- `POST /rag/feedback`: Store thumbs-up/down style feedback for answers.
+
+Example query:
+
+```json
+{
+  "query": "What is the HR travel policy?",
+  "department": "HR",
+  "top_k": 8,
+  "include_context": true
+}
+```
+
 Admin uploads new documents via:
 - `http://<vm>:8010/admin` (Basic Auth)
 
