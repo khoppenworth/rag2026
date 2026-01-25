@@ -365,6 +365,12 @@ git fetch --tags
 git checkout <release-tag>
 ```
 
+Alternatively, pull the latest main branch and rebuild using the helper script:
+
+```bash
+./scripts/upgrade_latest.sh
+```
+
 4. **Update `.env` if required** by the release notes.
 5. **Pull and rebuild containers** (GPU users: include `-f docker-compose.gpu.yml`):
 
