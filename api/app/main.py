@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Header, HTTPException, UploadFile, File, Form, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
@@ -199,7 +199,7 @@ def _save_upload_file(upload: UploadFile, dest_path: Path):
 
 
 @app.get("/admin", response_class=HTMLResponse)
-def admin_home(request: Request, creds: HTTPBasicCredentials = security):
+def admin_home(request: Request, creds: HTTPBasicCredentials = Depends(security)):
     require_admin(creds)
 
     dept_options = "".join([f"<option value='{d}'>{d}</option>" for d in ["HR","Finance","SupplyChain","CountryPrograms","All"]])
@@ -342,7 +342,7 @@ def admin_home(request: Request, creds: HTTPBasicCredentials = security):
 
 
 @app.get("/admin/status", response_class=HTMLResponse)
-def admin_status(creds: HTTPBasicCredentials = security):
+def admin_status(creds: HTTPBasicCredentials = Depends(security)):
     require_admin(creds)
 
     status_file = Path("/data/logs/admin_last_ingest.json")
@@ -398,7 +398,7 @@ async def admin_upload(
     department: str = Form(...),
     confidentiality: str = Form("internal"),
     files: list[UploadFile] = File(...),
-    creds: HTTPBasicCredentials = security,
+    creds: HTTPBasicCredentials = Depends(security),
 ):
     require_admin(creds)
 
