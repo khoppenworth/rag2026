@@ -408,6 +408,9 @@ def admin_upgrade(creds: HTTPBasicCredentials = Depends(security)):
               <pre>git fetch --tags
 git checkout &lt;release-tag&gt;</pre>
             </li>
+            <li>Or auto-upgrade to the latest main branch:
+              <pre>./scripts/upgrade_latest.sh</pre>
+            </li>
             <li>Update <code>.env</code> if new settings are required by the release.</li>
             <li>Pull and rebuild containers:
               <pre>docker compose pull
