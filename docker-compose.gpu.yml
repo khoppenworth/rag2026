@@ -1,0 +1,16 @@
+services:
+  llm:
+    image: nvidia/cuda:12.4.1-runtime-ubuntu22.04
+    environment:
+      N_CTX: "${LLM_N_CTX:-8192}"
+      N_THREADS: "${LLM_N_THREADS:-8}"
+      N_BATCH: "${LLM_N_BATCH:-1024}"
+      N_GPU_LAYERS: "${LLM_N_GPU_LAYERS:-35}"
+      N_PARALLEL: "${LLM_N_PARALLEL:-1}"
+      FORCE_CMAKE: "${LLAMA_FORCE_CMAKE:-1}"
+      CMAKE_ARGS: "${LLAMA_CMAKE_ARGS:--DGGML_CUDA=on}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: [gpu]
