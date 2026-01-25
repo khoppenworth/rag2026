@@ -3,6 +3,7 @@ import json
 import time
 import uuid
 import hashlib
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from .chunking import chunk_words
 from .pdf_extract import extract_pages
 
 STATE_PATH = "/data/cache/ingest_state.json"
+logger = logging.getLogger(__name__)
 
 
 def _load_state() -> dict[str, Any]:
@@ -159,6 +161,7 @@ def ingest_pdfs(
                 os.replace(pdf_path, dest)
 
         except Exception:
+            logger.exception("Failed to ingest PDF: %s", pdf_path)
             errors += 1
 
     _save_state(state)
