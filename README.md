@@ -173,6 +173,10 @@ Place an instruct model at:
 
 `./models/model.gguf`
 
+If your model lives in a different directory (for example `./.model/model.gguf`),
+set `LLM_MODEL_FILE` in `.env` to that full host path so it is mounted at
+`/models/model.gguf` inside the container.
+
 Recommended for 32GB RAM:
 - **7B instruct** in **Q4** quantization
 
