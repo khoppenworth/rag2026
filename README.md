@@ -165,6 +165,36 @@ Download helper:
 ./scripts/download_model.sh
 ```
 
+## Optional: NVIDIA 10GB GPU + 32GB RAM preconfiguration
+
+This stack ships with an optional GPU override file that enables CUDA builds and
+recommended llama.cpp server settings for a **10GB NVIDIA GPU** paired with
+**32GB RAM** (ideal for 7B Q4 GGUFs).
+
+1) Install NVIDIA Container Toolkit on the host.
+2) Update `.env` with the suggested values (you can start with these):
+
+```bash
+LLM_N_CTX="8192"
+LLM_N_THREADS="8"
+LLM_N_BATCH="1024"
+LLM_N_GPU_LAYERS="35"
+LLM_N_PARALLEL="1"
+LLAMA_FORCE_CMAKE="1"
+LLAMA_CMAKE_ARGS="-DGGML_CUDA=on"
+```
+
+3) Launch with the GPU override:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+```
+
+Notes:
+- `LLM_N_GPU_LAYERS=35` fully offloads most 7B Q4 models to a 10GB GPU. Reduce
+  this if you run out of VRAM.
+- `LLM_N_BATCH=1024` is tuned for 32GB RAM; lower if you see memory pressure.
+
 ---
 
 # Start the system

@@ -18,9 +18,14 @@ services:
     ports:
       - "8001:8000"
     environment:
-      MODEL: "/models/model.gguf"
-      N_CTX: "8192"
-      N_THREADS: "8"
+      MODEL: "${LLM_MODEL_PATH:-/models/model.gguf}"
+      N_CTX: "${LLM_N_CTX:-8192}"
+      N_THREADS: "${LLM_N_THREADS:-8}"
+      N_BATCH: "${LLM_N_BATCH:-512}"
+      N_GPU_LAYERS: "${LLM_N_GPU_LAYERS:-0}"
+      N_PARALLEL: "${LLM_N_PARALLEL:-1}"
+      FORCE_CMAKE: "${LLAMA_FORCE_CMAKE:-0}"
+      CMAKE_ARGS: "${LLAMA_CMAKE_ARGS:-}"
     command: >
       bash -lc "
       apt-get update &&
