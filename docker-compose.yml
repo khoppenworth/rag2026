@@ -27,14 +27,13 @@ services:
       FORCE_CMAKE: "${LLAMA_FORCE_CMAKE:-0}"
       CMAKE_ARGS: "${LLAMA_CMAKE_ARGS:-}"
     command: >
-      sh -ec "
+      sh -lc "
       apt-get update &&
       apt-get install -y --no-install-recommends build-essential cmake git python3 python3-pip &&
       rm -rf /var/lib/apt/lists/* &&
-      /usr/bin/python3 --version &&
-      /usr/bin/python3 -m pip --version &&
-      /usr/bin/python3 -m pip install --no-cache-dir --upgrade pip &&
-      /usr/bin/python3 -m pip install --no-cache-dir 'llama-cpp-python[server]'==0.2.90 &&
+      python3 -m ensurepip --upgrade &&
+      python3 -m pip install --no-cache-dir --upgrade pip &&
+      python3 -m pip install --no-cache-dir 'llama-cpp-python[server]'==0.2.90 &&
       test -f \"$MODEL\" || (echo \"Model not found at $MODEL\" && exit 1) &&
       /usr/bin/python3 -m llama_cpp.server --model \"$MODEL\" --n-ctx \"$N_CTX\" --n-threads \"$N_THREADS\" --n-batch \"$N_BATCH\" --n-gpu-layers \"$N_GPU_LAYERS\" --n-parallel \"$N_PARALLEL\"
       "
