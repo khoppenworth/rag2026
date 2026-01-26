@@ -2,6 +2,7 @@ import os
 from pydantic import BaseModel
 
 class Settings(BaseModel):
+    data_dir: str = os.getenv("DATA_DIR", "/opt/msh-rag/data")
     qdrant_url: str = os.getenv("QDRANT_URL", "http://localhost:6333")
     collection_name: str = os.getenv("COLLECTION_NAME", "msh_docs")
 

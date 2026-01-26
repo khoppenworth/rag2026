@@ -24,6 +24,12 @@ app = FastAPI(title="MSH RAG API", version="3.0")
 security = HTTPBasic()
 
 DEPT_MODELS = parse_dept_models(settings.dept_models)
+DATA_DIR = Path(settings.data_dir)
+LOG_DIR = DATA_DIR / "logs"
+ADMIN_UPLOAD_DIR = DATA_DIR / "docs_incoming"
+ADMIN_TMP_DIR = DATA_DIR / "cache" / "admin_uploads"
+PROCESSED_DIR = DATA_DIR / "docs_processed"
+ADMIN_STATUS_FILE = LOG_DIR / "admin_last_ingest.json"
 
 
 def require_api_key(x_api_key: str | None):
@@ -300,7 +306,7 @@ def rag_feedback(req: FeedbackRequest, x_api_key: str | None = Header(default=No
         "metadata": req.metadata or {},
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    log_path = Path("/data/logs/rag_feedback.jsonl")
+    log_path = LOG_DIR / "rag_feedback.jsonl"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
@@ -311,8 +317,6 @@ def rag_feedback(req: FeedbackRequest, x_api_key: str | None = Header(default=No
 # ---------------------------
 # Admin Document Manager UI (browser upload + ingest)
 # ---------------------------
-ADMIN_UPLOAD_DIR = Path("/data/docs_incoming")
-ADMIN_TMP_DIR = Path("/data/cache/admin_uploads")
 ADMIN_TMP_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -429,7 +433,7 @@ def admin_home(request: Request, creds: HTTPBasicCredentials = Depends(security)
           <span class="badge">Admin Portal</span>
           <p class="small">
             Upload PDFs (or a ZIP of PDFs) to add them to the permanent RAG knowledge base.
-            Files are stored under <code>/data/docs_incoming/&lt;Department&gt;</code> and then ingested into Qdrant.
+            Files are stored under <code>{ADMIN_UPLOAD_DIR}/&lt;Department&gt;</code> and then ingested into Qdrant.
           </p>
 
           <form action="/admin/upload" method="post" enctype="multipart/form-data">
@@ -465,7 +469,7 @@ def admin_home(request: Request, creds: HTTPBasicCredentials = Depends(security)
           <hr class="divider"/>
           <p><b>Upgrade the stack</b></p>
           <p class="small">
-            Follow the GitHub release upgrade checklist and restart the containers safely.
+            Follow the GitHub release upgrade checklist and restart the services safely.
           </p>
           <a href="/admin/upgrade">Open upgrade guide</a>
         </div>
@@ -480,7 +484,7 @@ def admin_home(request: Request, creds: HTTPBasicCredentials = Depends(security)
 def admin_upgrade(creds: HTTPBasicCredentials = Depends(security)):
     require_admin(creds)
 
-    html = """
+    html = f"""
     <html>
     <head>
       <title>MSH.org RAG - Upgrade Guide</title>
@@ -530,8 +534,8 @@ def admin_upgrade(creds: HTTPBasicCredentials = Depends(security)):
           </p>
           <ol>
             <li>Review the release notes and confirm the target tag.</li>
-            <li>Back up <code>qdrant_data/</code>, <code>docs_incoming/</code>, and the
-              <code>open-webui</code> volume.</li>
+            <li>Back up <code>{DATA_DIR}/qdrant</code>, <code>{DATA_DIR}/docs_incoming</code>,
+              <code>{DATA_DIR}/docs_processed</code>, and the Open WebUI data directory.</li>
             <li>Fetch the release and checkout the tag:
               <pre>git fetch --tags
 git checkout &lt;release-tag&gt;</pre>
@@ -540,9 +544,15 @@ git checkout &lt;release-tag&gt;</pre>
               <pre>./scripts/upgrade_latest.sh</pre>
             </li>
             <li>Update <code>.env</code> if new settings are required by the release.</li>
-            <li>Pull and rebuild containers:
-              <pre>docker compose pull
-docker compose up -d --build</pre>
+            <li>Update the Python environments (if you use them):
+              <pre>source .venv/bin/activate
+pip install -r api/requirements.txt</pre>
+            </li>
+            <li>Restart services (systemd example):
+              <pre>sudo systemctl restart msh-qdrant
+sudo systemctl restart msh-llama
+sudo systemctl restart msh-rag-api
+sudo systemctl restart msh-open-webui</pre>
             </li>
             <li>Verify health checks and the admin portal.</li>
           </ol>
@@ -559,9 +569,8 @@ docker compose up -d --build</pre>
 def admin_status(creds: HTTPBasicCredentials = Depends(security)):
     require_admin(creds)
 
-    status_file = Path("/data/logs/admin_last_ingest.json")
-    if status_file.exists():
-        content = status_file.read_text(encoding="utf-8")
+    if ADMIN_STATUS_FILE.exists():
+        content = ADMIN_STATUS_FILE.read_text(encoding="utf-8")
     else:
         content = "{\"message\": \"No admin ingests have been run yet.\"}"
 
@@ -660,15 +669,14 @@ async def admin_upload(
     # Ingest only uploaded files
     summary = ingest_pdfs(
         incoming_root=str(ADMIN_UPLOAD_DIR),
-        processed_root=str(Path("/data/docs_processed")),
+        processed_root=str(PROCESSED_DIR),
         incremental=True,
         move_processed=False,  # keep in incoming for audit, admins can move later
         only_paths=saved_paths,
     )
 
     # Store admin ingest summary
-    status_file = Path("/data/logs/admin_last_ingest.json")
-    status_file.parent.mkdir(parents=True, exist_ok=True)
-    status_file.write_text(str(summary), encoding="utf-8")
+    ADMIN_STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ADMIN_STATUS_FILE.write_text(str(summary), encoding="utf-8")
 
     return RedirectResponse(url="/admin/status", status_code=303)

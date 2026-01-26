@@ -1,0 +1,16 @@
+[Unit]
+Description=Open WebUI (MSH)
+After=network.target msh-rag-api.service
+Requires=msh-rag-api.service
+
+[Service]
+Type=simple
+User=mshrag
+Group=mshrag
+WorkingDirectory=/opt/msh-rag
+EnvironmentFile=/opt/msh-rag/.env
+ExecStart=/opt/msh-rag/venvs/open-webui/bin/open-webui serve --host 0.0.0.0 --port 3000
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

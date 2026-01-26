@@ -1,0 +1,14 @@
+[Unit]
+Description=Qdrant Vector Database
+After=network.target
+
+[Service]
+Type=simple
+User=mshrag
+Group=mshrag
+WorkingDirectory=/opt/msh-rag
+ExecStart=/opt/msh-rag/bin/qdrant --config-path /opt/msh-rag/config/qdrant.yaml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

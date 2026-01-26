@@ -1,102 +1,114 @@
 # MSH.org RAG Stack (Qdrant + Open WebUI + Entra SSO + Admin Document Manager)
 
-This repo deploys a **secure internal RAG system** for **Management Sciences for Health (MSH.org)** that runs on a **single Ubuntu VM** (or localhost) and supports:
+This repository deploys a **secure internal RAG system** for **Management Sciences for Health (MSH.org)** on a
+**single Ubuntu 22.04 host** without Docker. The stack includes:
 
-- **Qdrant** vector database with fast metadata filters (department, doc type, confidentiality, etc.)
-- **CPU embeddings** using `BAAI/bge-small-en-v1.5` (fast + high quality)
-- **Bulk + incremental ingestion** for **14,000 PDFs** (up to 35MB each)
-- **LLM generation** with **real citations**: PDF file path + **page number**
+- **Qdrant** vector database with metadata filters (department, doc type, confidentiality, etc.)
+- **CPU embeddings** via `BAAI/bge-small-en-v1.5` (fast + high quality)
+- **Bulk + incremental ingestion** for large PDF collections
+- **LLM generation** with **citations** (PDF path + page)
 - **Open WebUI** as the staff-facing UI
-- **Azure Entra ID (Azure AD) OIDC login** for all staff
-- **Manual admin login** via a dedicated **Document Manager portal** (browser upload + ingest)
+- **Azure Entra ID (Azure AD) OIDC login** for staff
+- **Manual admin login** for the Document Manager portal
 
 ---
 
 ## Architecture
 
-**Open WebUI (SSO)** → uses OpenAI-compatible endpoint → **RAG API** (`rag_api`)
+**Open WebUI (SSO)** → OpenAI-compatible endpoint → **RAG API** (`rag_api`)
 
-RAG API:
+RAG API flow:
 1. embeds query (CPU)
 2. retrieves relevant chunks from Qdrant (with department filters)
-3. calls local LLM (OpenAI-compatible llama-cpp-python server)
+3. calls local LLM server (OpenAI-compatible llama-cpp-python)
 4. returns answer + citations
-
-## Verba-inspired RAG API endpoints
-
-The API now mirrors common Verba-style flows so you can build lightweight clients
-without needing OpenAI chat formats:
-
-- `POST /rag/query`: One-shot retrieve + answer (optionally return hits/context).
-- `POST /rag/documents`: List ingested documents with departments and hashes.
-- `POST /rag/feedback`: Store thumbs-up/down style feedback for answers.
-
-Example query:
-
-```json
-{
-  "query": "What is the HR travel policy?",
-  "department": "HR",
-  "top_k": 8,
-  "include_context": true
-}
-```
-
-Admin uploads new documents via:
-- `http://<vm>:8010/admin` (Basic Auth)
 
 ---
 
-# Quick Start
+## Hardware + OS requirements (Ubuntu 22.04)
 
-## 1) Provision the VM (or workstation)
+Recommended minimum for the target deployment:
 
-Recommended minimum:
+- **Ubuntu 22.04 LTS**
 - **32 GB RAM**
-- **4 GB VRAM** (optional; this stack runs fine CPU-only but LLM will be faster with GPU)
-- **500 GB SSD** (recommended for PDFs + extracted text + indexes)
-- Ubuntu 22.04 or 24.04
-- Docker Engine 24+ (or Docker Desktop if running locally)
+- **10 GB NVIDIA GPU** (e.g., T4 / A10) for fast LLM inference
+- **500 GB SSD** for PDFs, indexes, and logs
 
-If you're deploying to localhost instead of a VM, ensure the following ports are free:
+Ports that must be open on the host:
+
 - **3000** (Open WebUI)
 - **8010** (RAG API)
 - **6333** (Qdrant)
-- **8001** (llama.cpp server)
+- **8001** (llama-cpp-python server)
 
 ---
 
-## Admin access options (recommended)
+# Installation (Docker-free)
 
-This deployment supports **two admin flows**:
-
-1) **Entra ID (SSO) for all staff** (primary login)
-2) **Manual local admin login** for break-glass / bootstrap
-
-### Manual local admin (bootstrap)
-Open WebUI can auto-create the first admin user on a fresh install if you set:
-- `WEBUI_ADMIN_EMAIL`
-- `WEBUI_ADMIN_PASSWORD`
-- `WEBUI_ADMIN_NAME`
-
-These are included in `.env.example`. This is the cleanest way to guarantee an admin account exists even when `ENABLE_SIGNUP=false`.
-
-After startup, you can log in locally at Open WebUI with this email/password, and keep signups disabled for everyone else.
-
-
-## 2) Install Docker and initialize folders
+## 1) Install base system packages
 
 ```bash
-git clone <YOUR_GITHUB_REPO_URL>
-cd msh-rag-qdrant-openwebui
+sudo apt update && sudo apt -y upgrade
+sudo apt -y install \
+  build-essential \
+  cmake \
+  curl \
+  git \
+  pkg-config \
+  python3-dev \
+  python3-venv \
+  rsync \
+  ufw \
+  unzip
+```
+
+The helper script runs the same setup and also installs the Python API dependencies:
+
+```bash
 ./scripts/ubuntu_setup.sh
 ```
 
-Log out and back in (or run `newgrp docker`) so you can run Docker without sudo.
+---
+
+## 2) Install NVIDIA drivers + CUDA (10GB GPU)
+
+```bash
+sudo apt -y install nvidia-driver-535
+sudo apt -y install nvidia-cuda-toolkit
+sudo reboot
+```
+
+After reboot:
+
+```bash
+nvidia-smi
+```
+
+You should see the GPU listed with ~10GB VRAM.
 
 ---
 
-## 3) Configure environment variables
+## 3) Clone the repo to /opt/msh-rag
+
+```bash
+sudo mkdir -p /opt/msh-rag
+sudo chown "$USER":"$USER" /opt/msh-rag
+
+git clone <YOUR_GITHUB_REPO_URL> /opt/msh-rag
+cd /opt/msh-rag
+```
+
+If you want a dedicated service account, create it now and replace `mshrag` in the systemd
+units later:
+
+```bash
+sudo useradd --system --create-home --shell /usr/sbin/nologin mshrag
+sudo chown -R mshrag:mshrag /opt/msh-rag
+```
+
+---
+
+## 4) Configure environment variables
 
 ```bash
 cp .env.example .env
@@ -104,17 +116,15 @@ nano .env
 ```
 
 You **must** set:
+
 - `WEBUI_URL`
 - `WEBUI_SECRET_KEY`
-- `RAG_API_KEY`
+- `RAG_API_KEY`, `API_KEY`, and `OPENAI_API_KEY` (keep them identical)
 - `ADMIN_USERNAME` / `ADMIN_PASSWORD`
-- Entra ID settings (below)
+- Entra ID settings (if using SSO)
+- `WEBUI_DATA_DIR` (keep Open WebUI data under `/opt/msh-rag/data/open-webui`)
 
-> Note: `.env` is **not** committed to source control. Use the provided `.env.example` as a starting point.
-
-### Localhost quick-start (no SSO)
-
-If you're running locally without Azure Entra SSO, set these values in `.env`:
+Example for localhost without SSO:
 
 ```bash
 WEBUI_URL="http://localhost:3000"
@@ -123,76 +133,55 @@ ENABLE_OAUTH_SIGNUP="false"
 ENABLE_SIGNUP="true"
 ```
 
-Then leave the `OPENID_PROVIDER_URL`, `OAUTH_CLIENT_ID`, and `OAUTH_CLIENT_SECRET` values blank (or comment them out). You can still log in with the local admin bootstrap credentials.
-
----
-
-# Azure Entra ID (Azure AD) SSO Setup
-
-### 4) Create an App Registration
-
-1. **Entra ID → App registrations → New registration**
-2. Name: `MSH RAG OpenWebUI`
-3. Supported account type: choose your org policy
-4. Redirect URI:
-   - Type: **Web**
-   - Value: `https://YOUR_WEBUI_URL/oauth/oidc/callback`
-
-### 5) Create a client secret
-
-- App registration → Certificates & secrets → New client secret
-- Copy it into `.env`
-
-### 6) Fill `.env`
-
-Use Microsoft well-known openid configuration:
-
-`https://login.microsoftonline.com/{TENANT_ID}/v2.0/.well-known/openid-configuration`
-
-Example `.env`:
+Make sure Open WebUI points to the local RAG API:
 
 ```bash
-OPENID_PROVIDER_URL="https://login.microsoftonline.com/<TENANT_ID>/v2.0/.well-known/openid-configuration"
-OAUTH_CLIENT_ID="<CLIENT_ID>"
-OAUTH_CLIENT_SECRET="<CLIENT_SECRET>"
-OPENID_REDIRECT_URI="https://YOUR_WEBUI_URL/oauth/oidc/callback"
+OPENAI_API_BASE_URL="http://localhost:8010/v1"
+OPENAI_API_KEY="${RAG_API_KEY}"
 ```
-
-### 7) Restrict access to staff only (recommended)
-
-Entra ID → **Enterprise applications** → your app → **Users and groups**
-- Assign only MSH staff groups who should access the system
 
 ---
 
-# Local LLM Model Setup
-
-## 8) Download a GGUF model
-
-Place an instruct model at:
-
-`./models/model.gguf`
-
-Recommended for 32GB RAM:
-- **7B instruct** in **Q4** quantization
-
-Example:
-- `Qwen2.5-7B-Instruct-GGUF (Q4_K_M)`
-
-Download helper:
+## 5) Download a GGUF model (7B Q4 recommended)
 
 ```bash
 ./scripts/download_model.sh
 ```
 
-## Optional: NVIDIA 10GB GPU + 32GB RAM preconfiguration
+Ensure the model ends up at:
 
-This stack ships with an optional GPU override file that enables CUDA builds and
-recommended llama.cpp server settings for a **10GB NVIDIA GPU** paired with
-**32GB RAM** (ideal for 7B Q4 GGUFs).
+```
+/opt/msh-rag/models/model.gguf
+```
 
-1) Install NVIDIA Container Toolkit on the host.
-2) Update `.env` with the suggested values (you can start with these):
+---
+
+## 6) Install Qdrant (binary install)
+
+```bash
+mkdir -p /opt/msh-rag/bin
+curl -L https://github.com/qdrant/qdrant/releases/download/v1.11.0/qdrant-x86_64-unknown-linux-gnu.tar.gz \
+  | tar -xz -C /opt/msh-rag/bin
+```
+
+The repo includes a config file at `config/qdrant.yaml` that points Qdrant storage to
+`/opt/msh-rag/data/qdrant`. Copy or edit it if your paths differ.
+
+---
+
+## 7) Install llama-cpp-python server with CUDA
+
+```bash
+python3 -m venv /opt/msh-rag/venvs/llm
+source /opt/msh-rag/venvs/llm/bin/activate
+
+export CMAKE_ARGS="-DGGML_CUDA=on"
+export FORCE_CMAKE=1
+pip install --upgrade pip
+pip install "llama-cpp-python[server]==0.2.90"
+```
+
+Recommended `10GB GPU + 32GB RAM` settings (set in `.env`):
 
 ```bash
 LLM_N_CTX="8192"
@@ -200,69 +189,75 @@ LLM_N_THREADS="8"
 LLM_N_BATCH="1024"
 LLM_N_GPU_LAYERS="35"
 LLM_N_PARALLEL="1"
-LLAMA_FORCE_CMAKE="1"
-LLAMA_CMAKE_ARGS="-DGGML_CUDA=on"
 ```
-
-3) Launch with the GPU override:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
-```
-
-Notes:
-- `LLM_N_GPU_LAYERS=35` fully offloads most 7B Q4 models to a 10GB GPU. Reduce
-  this if you run out of VRAM.
-- `LLM_N_BATCH=1024` is tuned for 32GB RAM; lower if you see memory pressure.
 
 ---
 
-# Start the system
-
-## 9) Launch services
+## 8) Install Open WebUI (local install)
 
 ```bash
-docker compose up -d --build
+python3 -m venv /opt/msh-rag/venvs/open-webui
+source /opt/msh-rag/venvs/open-webui/bin/activate
+pip install --upgrade pip
+pip install open-webui
+```
+
+---
+
+## 9) Install RAG API dependencies
+
+The setup script already creates `.venv` and installs `api/requirements.txt`. If you skipped it:
+
+```bash
+python3 -m venv /opt/msh-rag/.venv
+/opt/msh-rag/.venv/bin/pip install -r /opt/msh-rag/api/requirements.txt
+```
+
+---
+
+# Systemd services (recommended)
+
+This repo includes systemd unit templates in `scripts/systemd/`. Copy them into
+`/etc/systemd/system`, update `User`, `Group`, and any paths if needed, then enable them.
+The templates use the `mshrag` user by default—replace it with your deployment user.
+
+```bash
+sudo cp scripts/systemd/*.service /etc/systemd/system/
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now msh-qdrant.service
+sudo systemctl enable --now msh-llama.service
+sudo systemctl enable --now msh-rag-api.service
+sudo systemctl enable --now msh-open-webui.service
+```
+
+---
+
+# First-run checks
+
+```bash
+curl http://localhost:8010/health
+curl http://localhost:6333/collections
 ```
 
 Open:
-- Open WebUI (staff): `http://<vm>:3000` or `http://localhost:3000`
-- Admin Document Manager: `http://<vm>:8010/admin` or `http://localhost:8010/admin`
-
----
-
-# First-run steps (IMPORTANT)
-
-## 10) Create the first Open WebUI admin account
-
-Open WebUI stores its user DB in a volume.
-
-Recommended approach:
-1. Temporarily set `ENABLE_SIGNUP=true` (in compose) for the first boot
-2. Create the first user (your admin)
-3. Set them to Admin in Open WebUI
-4. Turn signup off again
-
-If you prefer: keep `ENABLE_SIGNUP=false` permanently and rely only on Entra SSO.
+- Open WebUI (staff): `http://<vm>:3000`
+- Admin Document Manager: `http://<vm>:8010/admin`
 
 ---
 
 # Ingestion (Bulk + Incremental)
 
-## Recommended ingestion workflow
-
-### A) Bulk upload (fast)
-
-Use `rsync` to upload large datasets:
+## Bulk upload (fast)
 
 ```bash
-rsync -avh --progress /local/pdfs/ user@vm:/opt/msh-rag/docs_incoming/
+rsync -avh --progress /local/pdfs/ user@vm:/opt/msh-rag/data/docs_incoming/
 ```
 
 Use department folders:
 
 ```
-docs_incoming/
+/opt/msh-rag/data/docs_incoming/
   HR/
   Finance/
   SupplyChain/
@@ -270,94 +265,35 @@ docs_incoming/
   All/
 ```
 
-### B) Bulk ingest (command)
-
-Run ingestion (processes all PDFs under docs_incoming):
+## Bulk ingest
 
 ```bash
-docker exec -it msh_rag_api python -c "from app.ingest import ingest_pdfs; print(ingest_pdfs())"
+source /opt/msh-rag/.venv/bin/activate
+python -c "from api.app.ingest import ingest_pdfs; print(ingest_pdfs())"
 ```
-
-This is incremental by default (skips unchanged files).
 
 ---
 
-## Admin UI ingestion (recommended for ongoing updates)
+## Admin UI ingestion
 
-Admins can upload new documents directly in a browser:
+Admins can upload new documents directly at:
 
 - `http://<vm>:8010/admin`
 
-Features:
-- upload multiple PDFs OR a ZIP of PDFs
-- choose department + confidentiality
-- automatically ingests only the uploaded files
-- shows last ingest status
-
-Security:
-- protected by Basic Auth using `.env`:
-  - `ADMIN_USERNAME`
-  - `ADMIN_PASSWORD`
+Protected by Basic Auth using:
+- `ADMIN_USERNAME`
+- `ADMIN_PASSWORD`
 
 ---
 
-# Department filtering for MSH
+# Upgrade guide
 
-Open WebUI shows multiple “models” that map to department scopes:
-
-- `msh-all` → no department filter
-- `msh-hr` → department=HR
-- `msh-finance` → department=Finance
-- `msh-supplychain` → department=SupplyChain
-- `msh-country` → department=CountryPrograms
-
-To change these, edit `DEPT_MODELS` in `docker-compose.yml`.
-
----
-
-# Health checks
-
-RAG API:
-```bash
-curl http://localhost:8010/health
-```
-
-Qdrant:
-```bash
-curl http://localhost:6333/collections
-```
-
----
-
-# Operational best practices
-
-## Nightly incremental ingest (optional)
-
-1. Upload new PDFs into the correct department folder
-2. Run:
-
-```bash
-docker exec -it msh_rag_api python -c "from app.ingest import ingest_pdfs; print(ingest_pdfs())"
-```
-
-## Backup
-
-Backup these folders:
-- `qdrant_data/` (vector index)
-- `docs_incoming/` and/or `docs_processed/`
-- `open-webui` volume (user database)
-
----
-
-# Upgrade guide (GitHub releases)
-
-Use this checklist whenever a new GitHub release is published.
-
-1. **Read the release notes** and confirm whether new environment variables or migrations are required.
-2. **Back up data** before updating:
-   - `qdrant_data/`
-   - `docs_incoming/` / `docs_processed/`
-   - `open-webui` volume
+1. **Read the release notes** and confirm whether new variables/migrations are required.
+2. **Back up data**:
+   - `/opt/msh-rag/data/qdrant`
+   - `/opt/msh-rag/data/docs_incoming`
+   - `/opt/msh-rag/data/docs_processed`
+   - `/opt/msh-rag/data/open-webui`
 3. **Fetch and checkout the release tag**:
 
 ```bash
@@ -365,51 +301,41 @@ git fetch --tags
 git checkout <release-tag>
 ```
 
-Alternatively, pull the latest main branch and rebuild using the helper script:
+Or upgrade to latest main:
 
 ```bash
 ./scripts/upgrade_latest.sh
 ```
 
-4. **Update `.env` if required** by the release notes.
-5. **Pull and rebuild containers** (GPU users: include `-f docker-compose.gpu.yml`):
+4. **Update `.env`** if required by the release notes.
+5. **Restart services**:
 
 ```bash
-docker compose pull
-docker compose up -d --build
+sudo systemctl restart msh-qdrant
+sudo systemctl restart msh-llama
+sudo systemctl restart msh-rag-api
+sudo systemctl restart msh-open-webui
 ```
 
-6. **Verify the deployment**:
-   - `http://<vm>:3000` (Open WebUI)
-   - `http://<vm>:8010/admin` (Admin portal)
-   - `curl http://localhost:8010/health`
+6. **Verify health checks**:
 
-The Admin Document Manager also includes a quick-reference upgrade checklist at
-`http://<vm>:8010/admin/upgrade`.
-
----
-
-# Future: Add SQL sources
-
-Best approach:
-- convert schema/table docs into text chunks (table name, column meanings, joins)
-- ingest as text documents with metadata (department/system)
-
-This avoids embedding raw row-level exports.
+```bash
+curl http://localhost:8010/health
+curl http://localhost:6333/collections
+```
 
 ---
 
 # Troubleshooting
 
 ## Open WebUI login issues
-- Confirm `WEBUI_URL` matches the real public URL
-- Confirm redirect URI matches exactly:
-  - `<WEBUI_URL>/oauth/oidc/callback`
+- Confirm `WEBUI_URL` matches the real public URL.
+- Confirm redirect URI matches exactly: `<WEBUI_URL>/oauth/oidc/callback`.
 
 ## LLM slow
-- Choose a smaller GGUF model
-- Reduce context (`N_CTX`) in docker-compose
+- Choose a smaller GGUF model.
+- Reduce `LLM_N_CTX`, `LLM_N_BATCH`, or `LLM_N_GPU_LAYERS` if VRAM is saturated.
 
 ## Some PDFs have no text
 - They may be scanned images.
-- Add OCR as a later enhancement only for those docs.
+- Add OCR later for those documents if needed.

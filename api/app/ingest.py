@@ -15,23 +15,26 @@ from .embeddings import embed_texts
 from .chunking import chunk_words
 from .pdf_extract import extract_pages
 
-STATE_PATH = "/data/cache/ingest_state.json"
+DATA_DIR = Path(settings.data_dir)
+STATE_PATH = DATA_DIR / "cache" / "ingest_state.json"
+DEFAULT_INCOMING = DATA_DIR / "docs_incoming"
+DEFAULT_PROCESSED = DATA_DIR / "docs_processed"
 logger = logging.getLogger(__name__)
 
 
 def _load_state() -> dict[str, Any]:
-    if not os.path.exists(STATE_PATH):
+    if not STATE_PATH.exists():
         return {"files": {}}
     try:
-        with open(STATE_PATH, "r", encoding="utf-8") as f:
+        with STATE_PATH.open("r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return {"files": {}}
 
 
 def _save_state(state: dict[str, Any]):
-    Path(os.path.dirname(STATE_PATH)).mkdir(parents=True, exist_ok=True)
-    tmp = STATE_PATH + ".tmp"
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = str(STATE_PATH) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
     os.replace(tmp, STATE_PATH)
@@ -60,8 +63,8 @@ def _stable_id(file_sha: str, page: int, chunk_idx: int) -> str:
 
 
 def ingest_pdfs(
-    incoming_root: str = "/data/docs_incoming",
-    processed_root: str = "/data/docs_processed",
+    incoming_root: str | None = None,
+    processed_root: str | None = None,
     incremental: bool = True,
     move_processed: bool = True,
     only_paths: list[str] | None = None,
@@ -71,6 +74,8 @@ def ingest_pdfs(
     - incremental=True skips unchanged files (mtime/size then sha256)
     - only_paths lets the admin UI ingest just uploaded files
     """
+    incoming_root = incoming_root or str(DEFAULT_INCOMING)
+    processed_root = processed_root or str(DEFAULT_PROCESSED)
     ensure_collection()
     q = client()
 
@@ -177,10 +182,12 @@ def ingest_pdfs(
 
 
 def list_ingested_files(
-    incoming_root: str = "/data/docs_incoming",
-    processed_root: str = "/data/docs_processed",
+    incoming_root: str | None = None,
+    processed_root: str | None = None,
     limit: int | None = None,
 ) -> list[dict[str, Any]]:
+    incoming_root = incoming_root or str(DEFAULT_INCOMING)
+    processed_root = processed_root or str(DEFAULT_PROCESSED)
     state = _load_state()
     files_state: dict[str, dict[str, Any]] = state.get("files", {})
 
