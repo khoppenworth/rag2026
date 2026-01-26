@@ -1,0 +1,15 @@
+[Unit]
+Description=MSH LLM Server (llama-cpp-python)
+After=network.target
+
+[Service]
+Type=simple
+User=mshrag
+Group=mshrag
+WorkingDirectory=/opt/msh-rag
+EnvironmentFile=/opt/msh-rag/.env
+ExecStart=/opt/msh-rag/venvs/llm/bin/python -m llama_cpp.server --model ${LLM_MODEL_PATH} --host 0.0.0.0 --port 8001 --n-ctx ${LLM_N_CTX} --n-threads ${LLM_N_THREADS} --n-batch ${LLM_N_BATCH} --n-gpu-layers ${LLM_N_GPU_LAYERS} --n-parallel ${LLM_N_PARALLEL}
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
