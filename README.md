@@ -217,19 +217,21 @@ python3 -m venv /opt/msh-rag/.venv
 
 # Systemd services (recommended)
 
-This repo includes systemd unit templates in `scripts/systemd/`. Copy them into
-`/etc/systemd/system`, update `User`, `Group`, and any paths if needed, then enable them.
-The templates use the `mshrag` user by default—replace it with your deployment user.
+To simplify deployment, use the installer script instead of manually editing service files:
 
 ```bash
-sudo cp scripts/systemd/*.service /etc/systemd/system/
-
-sudo systemctl daemon-reload
-sudo systemctl enable --now msh-qdrant.service
-sudo systemctl enable --now msh-llama.service
-sudo systemctl enable --now msh-rag-api.service
-sudo systemctl enable --now msh-open-webui.service
+./scripts/install_services.sh
 ```
+
+Optional overrides (for non-default user/path):
+
+```bash
+SERVICE_USER=mshrag INSTALL_DIR=/opt/msh-rag ENV_FILE=/opt/msh-rag/.env ./scripts/install_services.sh
+```
+
+The script generates and installs all four units, reloads systemd, and starts the stack.
+
+If you still prefer manual service management, templates remain in `scripts/systemd/`.
 
 ---
 

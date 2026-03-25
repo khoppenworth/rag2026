@@ -37,4 +37,4 @@ echo
 echo "Setup complete. Next steps:"
 echo "1) cp .env.example .env && edit .env (set DATA_DIR and model path)"
 echo "2) Download a GGUF instruct model into ${MODEL_DIR}/model.gguf"
-echo "3) Install Qdrant/Open WebUI/llama.cpp services (see README)"
+echo "3) Run ./scripts/install_services.sh to install and start all services"
