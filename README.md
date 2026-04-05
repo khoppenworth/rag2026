@@ -1,7 +1,7 @@
 # MSH.org RAG Stack (Qdrant + Open WebUI + Entra SSO + Admin Document Manager)
 
 This repository deploys a **secure internal RAG system** for **Management Sciences for Health (MSH.org)** on a
-**single Ubuntu 22.04 host** without Docker. The stack includes:
+**single Ubuntu 20.04+ host** without Docker. The stack includes:
 
 - **Qdrant** vector database with metadata filters (department, doc type, confidentiality, etc.)
 - **CPU embeddings** via `BAAI/bge-small-en-v1.5` (fast + high quality)
@@ -25,11 +25,11 @@ RAG API flow:
 
 ---
 
-## Hardware + OS requirements (Ubuntu 22.04)
+## Hardware + OS requirements (Ubuntu 20.04 LTS or newer)
 
 Recommended minimum for the target deployment:
 
-- **Ubuntu 22.04 LTS**
+- **Ubuntu 20.04 LTS or Ubuntu 22.04 LTS**
 - **32 GB RAM**
 - **10 GB NVIDIA GPU** (e.g., T4 / A10) for fast LLM inference
 - **500 GB SSD** for PDFs, indexes, and logs
@@ -62,11 +62,21 @@ sudo apt -y install \
   unzip
 ```
 
-The helper script runs the same setup and also installs the Python API dependencies:
+The helper script runs the same setup, validates dependency versions, and installs Python API dependencies:
 
 ```bash
 ./scripts/ubuntu_setup.sh
 ```
+
+It enforces these minimum versions during installation:
+
+- Ubuntu >= 20.04
+- Python >= 3.8
+- git >= 2.25
+- cmake >= 3.16
+- pip >= 20.0
+
+After `pip install -r api/requirements.txt`, it also runs `pip check` to catch dependency conflicts before deployment.
 
 ---
 
@@ -211,7 +221,36 @@ The setup script already creates `.venv` and installs `api/requirements.txt`. If
 ```bash
 python3 -m venv /opt/msh-rag/.venv
 /opt/msh-rag/.venv/bin/pip install -r /opt/msh-rag/api/requirements.txt
+/opt/msh-rag/.venv/bin/pip check
 ```
+
+---
+
+## 10) Deployment verification checklist (Ubuntu 20.04)
+
+Run the following checks after install and after each upgrade:
+
+```bash
+# OS + runtime versions
+source /etc/os-release && echo "$PRETTY_NAME"
+python3 --version
+git --version
+cmake --version | head -n 1
+/opt/msh-rag/.venv/bin/pip --version
+
+# Python dependency integrity
+/opt/msh-rag/.venv/bin/pip check
+
+# App import smoke test
+cd /opt/msh-rag
+/opt/msh-rag/.venv/bin/python -m compileall api/app
+
+# Service health checks
+curl http://localhost:8010/health
+curl http://localhost:6333/collections
+```
+
+Expected result: no `pip check` conflicts, successful module compilation, and healthy HTTP responses from the API and Qdrant endpoints.
 
 ---
 
